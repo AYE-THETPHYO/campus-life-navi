@@ -40,11 +40,10 @@ class StatsRepository:
         try:
             cursor = conn.cursor()
             # バグ: N+1クエリ問題 - 施設ごとに個別にクエリを発行している
-            # さらにバグ: SQLインジェクション脆弱性 - area_filterを直接埋め込んでいる
             if area_filter:
-                # バグ: f-stringで直接埋め込み（SQLインジェクション）
-                query = f"SELECT spot_id FROM campus_spots WHERE address LIKE '%{area_filter}%'"
-                cursor.execute(query)
+                # プレースホルダー（?）で棟パラメータを渡し、SQL文として解釈されないようにする
+                query = "SELECT spot_id FROM campus_spots WHERE address LIKE '%' || ? || '%'"
+                cursor.execute(query, (area_filter,))
             else:
                 cursor.execute('SELECT spot_id FROM campus_spots')
             spot_ids = [row['spot_id'] for row in cursor.fetchall()]
