@@ -143,16 +143,19 @@ class ReviewService:
         except (TypeError, ValueError):
             return {'success': False, 'error': 'ユーザーIDが正しくありません'}
 
-        # 画像ファイルの削除処理が抜けている（ディスク容量を圧迫）
-        # 画像ファイルがあれば削除
-        # if review.get('photo_filename'):
-        #     self.file_service.delete_review_photo(review['photo_filename'])
-
         # 口コミ削除
-        if self.review_repo.delete(review_id):
-            return {
-                'success': True,
-                'message': '口コミを削除しました'
-            }
-        else:
+        # 先にデータベースから削除し、成功したときだけ画像ファイルを削除する
+        # （先にファイルを消すと、DB削除に失敗したときに画像が消えた口コミが残ってしまうため）
+        if not self.review_repo.delete(review_id):
             return {'success': False, 'error': '口コミの削除に失敗しました'}
+
+        # 画像ファイルがあれば削除（不要なファイルをディスクに残さない）
+        photo_filename = review.get('photo_filename')
+        if photo_filename and not self.file_service.delete_review_photo(photo_filename):
+            # 口コミ自体は削除済みのため成功として返し、ファイルが残ったことをログに出す
+            print(f"画像ファイルの削除に失敗しました（口コミID: {review_id}, ファイル: {photo_filename}）")
+
+        return {
+            'success': True,
+            'message': '口コミを削除しました'
+        }
