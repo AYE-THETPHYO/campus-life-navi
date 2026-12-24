@@ -21,7 +21,7 @@ def get_summary():
 def get_spots_by_area():
     """棟別施設数を取得"""
     try:
-        # オプションで特定棟のみ取得可能（バグ: SQLインジェクション脆弱性あり）
+        # オプションで特定棟のみ取得可能（例: ?area=1号館）
         area = request.args.get('area')
         areas = stats_service.get_spots_by_area(area)
         return jsonify(areas), 200
