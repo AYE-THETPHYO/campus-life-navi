@@ -1,19 +1,42 @@
 """
 統計データのビジネスロジックを担当
 """
+import time
+
 from repositories.stats_repository import StatsRepository
 
-# バグ: キャッシュ機構がないため、ページアクセス毎に全データを取得して遅い
-# 修正方法: flask-cachingを使うか、簡易的なメモリキャッシュを実装する
+# 統計データをキャッシュしておく時間（秒）
+# この時間内の再アクセスでは、データベースに問い合わせずに保存済みの結果を返す
+CACHE_TIMEOUT = 300  # 5分
+
 
 class StatsService:
     """統計データのビジネスロジック"""
 
-    def __init__(self):
+    def __init__(self, cache_timeout=CACHE_TIMEOUT):
         self.repository = StatsRepository()
+        # キャッシュ: {キー: (データ, 保存した時刻)}
+        self.cache = {}
+        self.cache_timeout = cache_timeout
+
+    def _get_cached(self, key):
+        """有効期限内のキャッシュがあればそのデータを返す（なければNone）"""
+        if key in self.cache:
+            data, cached_time = self.cache[key]
+            if time.monotonic() - cached_time < self.cache_timeout:
+                return data
+        return None
+
+    def _set_cache(self, key, data):
+        """データを現在時刻と一緒にキャッシュへ保存する"""
+        self.cache[key] = (data, time.monotonic())
 
     def get_summary(self):
         """基本統計情報を取得"""
+        cached = self._get_cached('summary')
+        if cached is not None:
+            return cached
+
         summary = self.repository.fetch_summary()
         if not summary:
             # データ取得失敗時のデフォルト値
@@ -27,18 +50,32 @@ class StatsService:
 
         # バグ: NULLチェックをせずにround()を実行するとエラーになる
         summary['avg_rating_overall'] = round(summary['avg_rating_overall'], 1)
+        self._set_cache('summary', summary)
         return summary
 
     def get_spots_by_area(self, area_filter=None):
         """棟別施設数を取得"""
+        # 棟の絞り込みは任意の文字列を受け付けるため、キャッシュは絞り込みなし（統計ページで使う形）のみにする
+        # （絞り込み文字列ごとに保存すると、キャッシュが際限なく増えてしまう）
+        if not area_filter:
+            cached = self._get_cached('spots_by_area')
+            if cached is not None:
+                return cached
+
         areas = self.repository.fetch_spots_by_area(area_filter)
         if not areas:
             return []
 
+        if not area_filter:
+            self._set_cache('spots_by_area', areas)
         return areas
 
     def get_events_by_month(self):
         """月別行事数を取得（全12ヶ月分、データがない月は0件として返す）"""
+        cached = self._get_cached('events_by_month')
+        if cached is not None:
+            return cached
+
         months = self.repository.fetch_events_by_month()
 
         # 全12ヶ月のデータを準備（データがない月は0件）
@@ -55,6 +92,9 @@ class StatsService:
                 'count': month_dict.get(month_num, 0)
             })
 
+        # 取得に失敗した（空の）場合はキャッシュせず、次回に再取得する
+        if months:
+            self._set_cache('events_by_month', result)
         return result
 
     def get_top_spots(self, limit=5):
@@ -68,6 +108,12 @@ class StatsService:
         except (ValueError, TypeError):
             limit = 5
 
+        # limitは1〜20に絞っているので、件数ごとにキャッシュしても最大20個
+        cache_key = f'top_spots:{limit}'
+        cached = self._get_cached(cache_key)
+        if cached is not None:
+            return cached
+
         spots = self.repository.fetch_top_spots(limit)
         if not spots:
             return []
@@ -76,4 +122,5 @@ class StatsService:
         for spot in spots:
             spot['avg_rating'] = round(spot['avg_rating'], 1)
 
+        self._set_cache(cache_key, spots)
         return spots
