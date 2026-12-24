@@ -4,6 +4,13 @@
 import os
 from config import Config
 
+_IMAGE_SIGNATURES = {
+    '.jpg': (b'\xff\xd8\xff',),
+    '.jpeg': (b'\xff\xd8\xff',),
+    '.png': (b'\x89PNG\r\n\x1a\n',),
+    '.gif': (b'GIF87a', b'GIF89a'),
+}
+
 class FileService:
     """ファイルアップロードに関するビジネスロジック"""
 
@@ -12,13 +19,13 @@ class FileService:
         if not file or not file.filename:
             return None
 
-        # ファイル拡張子偽装対策不足
-        # ファイル名の拡張子だけチェックしている（.phpを.jpgにリネームすれば通過する）
-        # 本来はMIMEタイプやマジックナンバー（ファイルの先頭バイト）で実際のファイル種別を確認すべき
-        # ファイル形式チェック
         file_ext = os.path.splitext(file.filename)[1].lower()
         if file_ext not in Config.ALLOWED_EXTENSIONS:
             return 'jpg, jpeg, png, gifのみ対応しています'
+
+        signatures = _IMAGE_SIGNATURES.get(file_ext)
+        if signatures is None:
+            return '対応していない画像形式です'
 
         # ファイルサイズチェック
         file.seek(0, os.SEEK_END)
@@ -27,6 +34,11 @@ class FileService:
 
         if file_size > Config.MAX_CONTENT_LENGTH:
             return '画像ファイルは5MB以下にしてください'
+
+        file_header = file.read(8)
+        file.seek(0)
+        if not any(file_header.startswith(signature) for signature in signatures):
+            return '画像ファイルではありません'
 
         return None
 
