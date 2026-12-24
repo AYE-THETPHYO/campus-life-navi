@@ -19,7 +19,14 @@ def get_events():
 
     # フィルター適用
     if month:
-        events = event_service.get_events_by_month(month)
+        # 月は1〜12の範囲のみ受け付ける（範囲外や数字以外は400エラー）
+        try:
+            month_num = int(month)
+        except ValueError:
+            month_num = None
+        if month_num is None or not 1 <= month_num <= 12:
+            return jsonify({'error': '月は1〜12の範囲で指定してください'}), 400
+        events = event_service.get_events_by_month(month_num)
     elif area:
         events = event_service.get_events_by_area(area)
     else:
